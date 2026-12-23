@@ -126,7 +126,8 @@ const send = (res, status, data, type = 'application/json') => { res.writeHead(s
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://x');
-    if (url.pathname === '/') return send(res, 200, page, 'text/html; charset=utf-8');
+    if (url.pathname === '/') return send(res, 200, openapi.html, 'text/html');
+    if (url.pathname === '/demo') return send(res, 200, page, 'text/html; charset=utf-8');
     if (url.pathname === '/docs') return send(res, 200, openapi.html, 'text/html');
     if (url.pathname === '/openapi.json') return send(res, 200, openapi.spec(routes));
     if (url.pathname === '/health') return send(res, 200, { ok: true, queued: orders.queue.size });

@@ -17,6 +17,17 @@ const signed = (body, t = Math.floor(Date.now() / 1000), key = 'whsec_aiopen_r2_
 test.before(() => new Promise(done => server.listen(0, () => { base = `http://localhost:${server.address().port}`; done(); })));
 test.after(() => { server.closeAllConnections(); server.close(); });
 
+test('root serves API docs and live tracking remains available at /demo', async () => {
+  const root = await fetch(base + '/');
+  assert.equal(root.status, 200);
+  assert.match(root.headers.get('content-type'), /text\/html/);
+  assert.match(await root.text(), /Tomato API/);
+
+  const demo = await fetch(base + '/demo');
+  assert.equal(demo.status, 200);
+  assert.match(await demo.text(), /Tomato live tracking/);
+});
+
 test('idempotency, payments, state machine and dispatch races', async () => {
   const near = { lat: 12.97, lng: 77.59 };
   const { body: a } = await call('/api/eval/actors', null, { riders: 2, restaurants: 1, customers: 1, near, rider_capacity: 1 });

@@ -5,7 +5,8 @@ Node 22.13+, no npm dependencies.
     npm test
     npm run simulate      # in a second terminal
 
-Live tracking page: `/` (needs EVAL_ENABLED=true; demo only, uses the default webhook secret). API docs: `/docs` (spec at `/openapi.json`).
+The deployed base URL (`/`) opens the interactive API docs. The OpenAPI spec is at `/openapi.json`, and health status is at `/health`.
+The live tracking demo is at `/demo` (needs EVAL_ENABLED=true; demo only, uses the default webhook secret).
 
 ## Screenshots
 
