@@ -7,6 +7,20 @@ Node 22.13+, no npm dependencies.
 
 Live tracking page: `/` (needs EVAL_ENABLED=true; demo only, uses the default webhook secret). API docs: `/docs` (spec at `/openapi.json`).
 
+## Screenshots
+
+Live order tracking:
+
+![Order delivered on the live tracking map](screenshots/tracking-delivered.png)
+
+![Order tracking while waiting for a rider](screenshots/tracking-in-progress.png)
+
+API documentation and health check:
+
+![Tomato API documentation](screenshots/api-docs.png)
+
+![Tomato API health check](screenshots/health-check.png)
+
 ## Env
 PORT, DB_PATH, JWT_SECRET, ADMIN_PASSWORD (login email `admin`), EVAL_ENABLED, WEBHOOK_SECRET (default `whsec_aiopen_r2_test`),
 OFFER_TTL_MS (30000), OFFLINE_MS (60000), RADIUS_KM (5), RATE_LIMIT (50/s), ANTHROPIC_API_KEY and SUPPORT_MODEL (optional).
