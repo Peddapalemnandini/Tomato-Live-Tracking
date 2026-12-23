@@ -1,0 +1,102 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tomato live tracking</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,700&display=swap">
+<style>
+:root{--red:#c92a1d;--leaf:#1f6b45;--ink:#221a17;--paper:#fff;--line:#e4dcd8}
+*{box-sizing:border-box}body{margin:0;font:15px/1.45 'Bricolage Grotesque',system-ui,sans-serif;color:var(--ink);background:var(--paper);display:grid;grid-template-columns:360px 1fr;height:100vh}
+aside{padding:20px;overflow:auto;border-right:1px solid var(--line)}#map{height:100%;min-height:300px}
+h1{margin:0;color:var(--red);font-size:30px}#eta{font-size:64px;font-weight:700;line-height:1;margin:20px 0 4px}
+ol{list-style:none;padding:0;margin:20px 0}li{padding:7px 0 7px 16px;border-left:3px solid var(--line);color:#776b66}li.on{border-color:var(--leaf);color:var(--ink);font-weight:700}
+button{font:inherit;font-weight:700;border:0;border-radius:6px;background:var(--red);color:#fff;padding:10px 16px;cursor:pointer}button:disabled{opacity:.45;cursor:default}
+button:focus-visible,input:focus-visible{outline:3px solid var(--leaf)}input{font:inherit;width:100%;padding:9px;border:1px solid var(--line);border-radius:6px;margin:6px 0}
+.pin{font-size:30px;line-height:30px;background:none;border:0}
+@media(max-width:700px){body{display:flex;flex-direction:column-reverse;height:auto}#map{height:55vh}}
+</style>
+<aside>
+<h1>Tomato</h1><p>Watch one order travel from the kitchen to your door.</p>
+<button id="go">Place demo order</button>
+<div id="eta">--</div><div id="msg" role="status">No order yet.</div>
+<ol id="steps"><li data-s="PLACED">Order placed</li><li data-s="ACCEPTED">Restaurant accepted</li><li data-s="READY">Food ready</li><li data-s="PICKED_UP">Picked up</li><li data-s="DELIVERED">Delivered</li></ol>
+<input id="q" value="Where is my order?" aria-label="Your question"><button id="ask" disabled>Ask support</button><p id="ans"></p>
+</aside>
+<div id="map"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+const $ = id => document.getElementById(id), sleep = ms => new Promise(r => setTimeout(r, ms));
+const map = L.map('map').setView([12.9716, 77.5946], 14);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap contributors' }).addTo(map);
+const marks = L.layerGroup().addTo(map);
+const pin = (p, icon, label) => L.marker([p.lat, p.lng], { title: label, icon: L.divIcon({ html: icon, className: 'pin', iconSize: [30, 30] }) }).addTo(marks);
+let token, orderId, stream, bike;
+
+async function api(path, auth, body, headers = {}) {
+  const r = await fetch(path, { method: body === undefined ? 'GET' : 'POST', body: typeof body === 'string' ? body : body && JSON.stringify(body),
+    headers: { ...(auth && { authorization: 'Bearer ' + auth }), ...headers } });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error.message);
+  return j;
+}
+async function signature(body) {
+  const enc = new TextEncoder(), t = Math.floor(Date.now() / 1000);
+  const key = await crypto.subtle.importKey('raw', enc.encode('whsec_aiopen_r2_test'), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const mac = await crypto.subtle.sign('HMAC', key, enc.encode(`${t}.${body}`));
+  return `t=${t},v1=${[...new Uint8Array(mac)].map(b => b.toString(16).padStart(2, '0')).join('')}`;
+}
+function show(e) {
+  const o = JSON.parse(e.data), steps = [...$('steps').children];
+  const at = steps.findIndex(li => li.dataset.s === o.status);
+  steps.forEach((li, i) => li.classList.toggle('on', i <= at));
+  $('eta').textContent = o.status === 'DELIVERED' ? 'Here' : o.eta_seconds == null ? '--' : Math.ceil(o.eta_seconds / 60) + ' min';
+  $('msg').textContent = o.status === 'DELIVERED' ? 'Your order has arrived.' : o.rider_id ? 'Your rider is on the way.' : 'Waiting for a rider.';
+  if (o.rider_location) {
+    const p = [o.rider_location.lat, o.rider_location.lng];
+    bike ? bike.setLatLng(p) : bike = pin(o.rider_location, '🛵', 'Rider');
+  }
+  if (o.status === 'DELIVERED') stream.close();
+}
+async function run() {
+  marks.clearLayers(); bike = null; stream?.close(); $('ans').textContent = '';
+  // random area so riders left over from earlier runs don't take this order
+  const near = { lat: 12.97 + (Math.random() - .5) * .3, lng: 77.59 + (Math.random() - .5) * .3 };
+  const a = await api('/api/eval/actors', null, { riders: 1, restaurants: 1, customers: 1, near, rider_capacity: 1 });
+  const [rider] = a.riders, [rest] = a.restaurants, [cust] = a.customers;
+  token = cust.token;
+  const drop = { lat: near.lat + .012, lng: near.lng + .012 };
+  const o = await api('/api/orders', token, { restaurant_id: rest.id, total: 250, delivery_location: drop }, { 'idempotency-key': crypto.randomUUID() });
+  orderId = o.id; $('ask').disabled = false;
+  pin(o.pickup, '🍅', 'Restaurant'); pin(o.drop, '🏠', 'You');
+  let pos = { lat: o.pickup.lat - .008, lng: o.pickup.lng - .004 };
+  map.fitBounds([[pos.lat, pos.lng], [o.drop.lat, o.drop.lng], [o.pickup.lat, o.pickup.lng]], { padding: [50, 50] });
+  stream = new EventSource(`/api/orders/${orderId}/track?token=${token}`);
+  for (const name of ['snapshot', 'status', 'location']) stream.addEventListener(name, show);
+  const ping = () => api(`/api/riders/${rider.id}/location`, rider.token, pos);
+  const status = (s, who) => api(`/api/orders/${orderId}/status`, who.token, { status: s });
+  const drive = async to => {
+    const from = pos;
+    for (let i = 1; i <= 15; i++) { pos = { lat: from.lat + (to.lat - from.lat) * i / 15, lng: from.lng + (to.lng - from.lng) * i / 15 }; await ping(); await sleep(1000); }
+  };
+  await ping(); await sleep(1500);
+  const body = JSON.stringify({ id: 'evt_' + orderId, type: 'payment.succeeded', data: { order_id: orderId, amount: 250 } });
+  await api('/api/payments/webhook', null, body, { 'x-signature': await signature(body) });
+  await status('ACCEPTED', rest); await sleep(2000);
+  await status('READY', rest);
+  let offer;
+  for (let i = 0; i < 20 && !offer; i++) { await sleep(500); offer = (await api(`/api/riders/${rider.id}/offers`, rider.token)).offers[0]; }
+  if (!offer) throw new Error('No rider offer arrived. Try again.');
+  await api(`/api/riders/${rider.id}/offers/${offer.offer_id}/accept`, rider.token, {});
+  await drive(o.pickup);
+  await status('PICKED_UP', rider);
+  await drive(o.drop);
+  await status('DELIVERED', rider);
+}
+$('go').onclick = async () => {
+  $('go').disabled = true;
+  try { await run(); } catch (e) { $('msg').textContent = e.message === 'Not found' ? 'Restart the server with EVAL_ENABLED=true.' : e.message; stream?.close(); }
+  $('go').disabled = false;
+};
+$('ask').onclick = async () => {
+  try { $('ans').textContent = (await api('/api/support/ask', token, { question: $('q').value, order_id: orderId })).answer; }
+  catch (e) { $('ans').textContent = e.message; }
+};
+</script></html>
